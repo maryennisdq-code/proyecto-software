@@ -1,0 +1,9 @@
+.env
+claves.py
+certbot/
+*.pem
+mosquitto/config/psk.txt
+**/mosquitto/config/psk.txt
+**/mosquitto/config/passwd
+__pycache__/
+buffer_offline.jsonl

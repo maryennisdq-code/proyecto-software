@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitor Acústico IoT - Acceso Seguro</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; }
+    .login-wrap { max-width: 380px; margin: 90px auto; background: #1e293b; padding: 28px; border-radius: 12px; border: 1px solid #334155; }
+    .login-wrap h2 { margin-top: 0; text-align: center; }
+    .login-wrap input { width: 100%; box-sizing: border-box; padding: 10px; margin: 8px 0 16px 0; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; }
+    .login-wrap button { width: 100%; margin: 0; }
+    .hidden { display: none !important; }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 15px; margin-bottom: 20px; gap: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .card { background: #1e293b; border-radius: 10px; padding: 18px; border: 1px solid #334155; }
+    .card h3 { margin: 0 0 8px 0; font-size: 0.85rem; color: #94a3b8; text-transform: uppercase; }
+    .metric { font-size: 2rem; font-weight: 700; }
+    .sub { font-size: 0.85rem; color: #94a3b8; margin-top: 4px; display: block; }
+    .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+    .bg-ok { background: #065f46; color: #6ee7b7; }
+    .bg-warn { background: #78350f; color: #fcd34d; }
+    .bg-crit { background: #7f1d1d; color: #fca5a5; }
+    .chart-box { background: #1e293b; border-radius: 10px; padding: 20px; border: 1px solid #334155; margin-bottom: 24px; }
+    button { background: #2563eb; color: white; border: none; padding: 9px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    button:hover { background: #1d4ed8; }
+    .btn-warn { background: #d97706; }
+    .btn-sec { background: #334155; }
+    .btn-sm { padding: 5px 10px; font-size: 0.8rem; }
+    table { width: 100%; border-collapse: collapse; background: #1e293b; border-radius: 10px; overflow: hidden; }
+    th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid #334155; font-size: 0.9rem; }
+    th { background: #0f172a; color: #94a3b8; }
+  </style>
+</head>
+<body>
+
+  <div id="vista-login" class="login-wrap">
+    <h2>Monitor Acústico IoT</h2>
+    <p style="color:#94a3b8; font-size:0.9rem; text-align:center;">Inicia sesión para supervisar los nodos</p>
+    <form id="form-login">
+      <label>Usuario</label>
+      <input type="text" id="login-user" required autocomplete="username" />
+      <label>Contraseña</label>
+      <input type="password" id="login-pass" required autocomplete="current-password" />
+      <button type="submit">Ingresar</button>
+      <p id="login-error" style="color:#fca5a5; font-size:0.85rem; text-align:center; margin-bottom:0;"></p>
+    </form>
+  </div>
+
+  <div id="vista-dashboard" class="hidden">
+    <div class="header">
+      <div>
+        <h1 style="margin:0;" id="titulo-aula">Monitor Acústico IoT</h1>
+        <small id="estado-nodo" style="color:#94a3b8;">Cargando estado del dispositivo...</small>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <button onclick="cambiarConfig('CLASE', 65, 80)">Modo CLASE</button>
+        <button class="btn-warn" onclick="cambiarConfig('EXAMEN', 52, 62)">Modo EXAMEN</button>
+        <button class="btn-sec" onclick="descargarCSV()">Exportar CSV</button>
+        <button class="btn-sec" onclick="cerrarSesion()">Salir (<span id="user-badge"></span>)</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>Nivel Sonoro (RMS / Máx)</h3>
+        <div class="metric" id="val-db">--.- dB</div>
+        <span class="sub" id="val-dbmax">Pico máx: --.- dB | ZCR: 0.000</span>
+      </div>
+      <div class="card">
+        <h3>Actividad Vocal (VAD)</h3>
+        <div class="metric" id="val-voz">--</div>
+        <span class="sub" id="val-modo">Modo activo: --</span>
+      </div>
+      <div class="card">
+        <h3>Salud Hardware ESP32</h3>
+        <div class="metric" id="val-rssi">-- dBm</div>
+        <span class="sub" id="val-hw">RAM libre: -- KB | Uptime: -- s</span>
+      </div>
+      <div class="card">
+        <h3>Estado Nodo & Umbrales</h3>
+        <div style="margin:6px 0;"><span id="badge-online" class="badge bg-crit">OFFLINE</span></div>
+        <span class="sub" id="val-umbrales">Alerta: -- dB | Crítico: -- dB</span>
+      </div>
+    </div>
+
+    <div class="chart-box">
+      <canvas id="graficaDb" height="85"></canvas>
+    </div>
+
+    <h3>Bitácora de Eventos de Alarma</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Fecha / Hora</th>
+          <th>Tipo Evento</th>
+          <th>Severidad</th>
+          <th>Nivel (dB)</th>
+          <th>Modo</th>
+          <th>Estado</th>
+          <th>Acción</th>
+        </tr>
+      </thead>
+      <tbody id="tabla-alarmas"></tbody>
+    </table>
+  </div>
+
+  <script>
+    const API_BASE = "/api";
+    const DEVICE_ID = "esp32_aula_01";
+    let intervalo = null;
+
+    function getToken() { return sessionStorage.getItem("jwt_token"); }
+
+    async function apiFetch(url, options = {}) {
+      const headers = { ...(options.headers || {}), "Authorization": `Bearer ${getToken()}` };
+      const res = await fetch(url, { ...options, headers });
+      if (res.status === 401) { cerrarSesion(); throw new Error("No autorizado"); }
+      return res;
+    }
+
+    document.getElementById("form-login").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const username = document.getElementById("login-user").value;
+      const password = document.getElementById("login-pass").value;
+      document.getElementById("login-error").textContent = "";
+
+      const res = await fetch(`${API_BASE}/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password })
+      });
+
+      if (!res.ok) {
+        document.getElementById("login-error").textContent = "Credenciales inválidas";
+        return;
+      }
+
+      const data = await res.json();
+      sessionStorage.setItem("jwt_token", data.access_token);
+      sessionStorage.setItem("username", data.username);
+      iniciarDashboard();
+    });
+
+    function cerrarSesion() {
+      sessionStorage.clear();
+      if (intervalo) clearInterval(intervalo);
+      document.getElementById("vista-dashboard").classList.add("hidden");
+      document.getElementById("vista-login").classList.remove("hidden");
+    }
+
+    const ctx = document.getElementById("graficaDb").getContext("2d");
+    const chart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          { label: "dB RMS", data: [], borderColor: "#38bdf8", backgroundColor: "rgba(56,189,248,0.15)", tension: 0.25, fill: true },
+          { label: "dB Máx", data: [], borderColor: "#f59e0b", borderDash: [5, 5], tension: 0.25, fill: false }
+        ]
+      },
+      options: {
+        animation: false,
+        scales: { y: { min: 30, max: 100, grid: { color: "#334155" } }, x: { grid: { display: false } } }
+      }
+    });
+
+    async function actualizarDashboard() {
+      try {
+        const [resDisp, resTel, resAlarmas] = await Promise.all([
+          apiFetch(`${API_BASE}/dispositivos`),
+          apiFetch(`${API_BASE}/telemetria/${DEVICE_ID}?limite=40`),
+          apiFetch(`${API_BASE}/alarmas/${DEVICE_ID}?limite=20`)
+        ]);
+
+        const dispositivos = await resDisp.json();
+        const lecturas = await resTel.json();
+        const alarmas = await resAlarmas.json();
+
+        const disp = dispositivos.find(d => d.device_id === DEVICE_ID);
+        if (disp) {
+          document.getElementById("titulo-aula").textContent = `${disp.nombre_aula} (${disp.device_id})`;
+          document.getElementById("val-modo").textContent = `Modo activo: ${disp.modo_actual}`;
+          document.getElementById("val-umbrales").textContent = `Alerta: ${disp.umbral_ruido_db} dB | Crítico: ${disp.umbral_critico_db} dB`;
+          const bOn = document.getElementById("badge-online");
+          bOn.textContent = disp.online ? "ONLINE" : "OFFLINE";
+          bOn.className = "badge " + (disp.online ? "bg-ok" : "bg-crit");
+          document.getElementById("estado-nodo").textContent = `Última conexión: ${new Date(disp.ultima_conexion).toLocaleString()}`;
+        }
+
+        if (lecturas.length > 0) {
+          const u = lecturas[lecturas.length - 1];
+          document.getElementById("val-db").textContent = `${Number(u.db_rms).toFixed(1)} dB`;
+          document.getElementById("val-dbmax").textContent = `Pico máx: ${Number(u.db_max).toFixed(1)} dB | ZCR: ${Number(u.zcr).toFixed(4)}`;
+          document.getElementById("val-voz").textContent = u.voz_activa ? "VOZ DETECTADA" : "SIN VOZ";
+          document.getElementById("val-voz").style.color = u.voz_activa ? "#60a5fa" : "#f8fafc";
+          document.getElementById("val-rssi").textContent = `${u.wifi_rssi} dBm`;
+          document.getElementById("val-hw").textContent = `RAM libre: ${Math.round(u.ram_libre / 1024)} KB | Uptime: ${u.uptime_s} s`;
+
+          chart.data.labels = lecturas.map(l => new Date(l.timestamp).toLocaleTimeString());
+          chart.data.datasets[0].data = lecturas.map(l => Number(l.db_rms));
+          chart.data.datasets[1].data = lecturas.map(l => Number(l.db_max));
+          chart.update();
+        }
+
+        document.getElementById("tabla-alarmas").innerHTML = alarmas.map(a => `
+          <tr>
+            <td>${new Date(a.timestamp).toLocaleString()}</td>
+            <td><strong>${a.tipo_evento}</strong></td>
+            <td><span class="badge ${a.severidad === 'CRITICA' ? 'bg-crit' : 'bg-warn'}">${a.severidad}</span></td>
+            <td>${Number(a.db_registrado).toFixed(1)} dB</td>
+            <td>${a.modo_activo}</td>
+            <td>${a.confirmada ? `Confirmada por <strong>${a.confirmada_por}</strong>` : "Pendiente"}</td>
+            <td>${a.confirmada ? "—" : `<button class="btn-sm" onclick="confirmarAlarma(${a.id})">Confirmar</button>`}</td>
+          </tr>
+        `).join("");
+      } catch (e) { console.error(e); }
+    }
+
+    async function confirmarAlarma(id) {
+      await apiFetch(`${API_BASE}/alarmas/${id}/confirmar`, { method: "POST" });
+      actualizarDashboard();
+    }
+
+    async function cambiarConfig(modo, ruido, critico) {
+      await apiFetch(`${API_BASE}/dispositivos/${DEVICE_ID}/config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ modo_actual: modo, umbral_ruido_db: ruido, umbral_critico_db: critico })
+      });
+      actualizarDashboard();
+    }
+
+    async function descargarCSV() {
+      const res = await apiFetch(`${API_BASE}/alarmas/${DEVICE_ID}/csv`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `alarmas_${DEVICE_ID}.csv`;
+      a.click();
+    }
+
+    function iniciarDashboard() {
+      document.getElementById("vista-login").classList.add("hidden");
+      document.getElementById("vista-dashboard").classList.remove("hidden");
+      document.getElementById("user-badge").textContent = sessionStorage.getItem("username") || "";
+      actualizarDashboard();
+      intervalo = setInterval(actualizarDashboard, 2000);
+    }
+
+    if (getToken()) iniciarDashboard();
+  </script>
+</body>
+</html>
